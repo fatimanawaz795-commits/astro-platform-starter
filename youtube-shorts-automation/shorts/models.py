@@ -23,12 +23,13 @@ class VideoIdea:
     tags: tuple[str, ...]
     hashtags: tuple[str, ...]
     disclosure: str
+    scene_prompts: tuple[str, ...]
 
     @classmethod
     def from_json(cls, value: Any) -> "VideoIdea":
         if not isinstance(value, dict):
             raise ValueError("Ollama response must be a JSON object.")
-        required = ("title", "hook", "script", "description", "tags", "hashtags")
+        required = ("title", "hook", "script", "description", "tags", "hashtags", "scene_prompts")
         missing = [key for key in required if key not in value]
         if missing:
             raise ValueError(f"Ollama response is missing fields: {', '.join(missing)}")
@@ -37,12 +38,15 @@ class VideoIdea:
             raise ValueError("title, hook, script, and description must be non-empty strings.")
         if len(strings["title"]) > 100:
             raise ValueError("Generated title exceeds YouTube's 100-character limit.")
-        if len(strings["script"].split()) < 35:
-            raise ValueError("Generated script is too short; regenerate with a 35-word minimum.")
-        if len(strings["script"].split()) > 135:
-            raise ValueError("Generated script is too long for a Short; regenerate under 135 words.")
+        if len(strings["script"].split()) < 70:
+            raise ValueError("Generated story is too short; regenerate with a 70-word minimum.")
+        if len(strings["script"].split()) > 120:
+            raise ValueError("Generated story is too long; regenerate under 120 words.")
         tags = _string_list(value["tags"], "tags")
         hashtags = _string_list(value["hashtags"], "hashtags")
+        scene_prompts = _string_list(value["scene_prompts"], "scene_prompts")
+        if len(scene_prompts) != 5:
+            raise ValueError("scene_prompts must contain exactly five distinct scene descriptions.")
         if len(tags) > 15 or len(hashtags) > 5:
             raise ValueError("Generated metadata exceeds the configured tag/hashtag limits.")
         if sum(len(tag) for tag in tags) > 500:
@@ -59,7 +63,8 @@ class VideoIdea:
             tags=tags,
             hashtags=tuple(tag for tag in normalized_hashtags if tag != "#"),
             disclosure=str(value.get("disclosure", "")).strip()
-            or "Narration and graphics in this Short were generated with AI.",
+            or "This fictional story and its visuals were generated with AI.",
+            scene_prompts=scene_prompts,
         )
 
     def to_dict(self) -> dict[str, Any]:

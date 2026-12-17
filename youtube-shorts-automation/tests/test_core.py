@@ -31,10 +31,11 @@ class ModelTests(unittest.TestCase):
             {
                 "title": "A useful tip",
                 "hook": "Try this",
-                "script": " ".join(["word"] * 45),
+                "script": " ".join(["word"] * 120),
                 "description": "A description",
                 "tags": ["garden"],
                 "hashtags": ["#Garden!"],
+                "scene_prompts": ["cinematic scene"] * 5,
             }
         )
         self.assertEqual(idea.hashtags, ("#Garden",))
@@ -45,10 +46,11 @@ class ModelTests(unittest.TestCase):
                 {
                     "title": "x" * 101,
                     "hook": "Hook",
-                    "script": " ".join(["word"] * 45),
+                    "script": " ".join(["word"] * 120),
                     "description": "Description",
                     "tags": [],
                     "hashtags": [],
+                    "scene_prompts": ["cinematic scene"] * 5,
                 }
             )
 
@@ -125,11 +127,12 @@ class UploadTests(unittest.TestCase):
         idea = VideoIdea(
             title="A private test",
             hook="Test hook",
-            script=" ".join(["word"] * 45),
+            script=" ".join(["word"] * 120),
             description="Test description",
             tags=("test",),
             hashtags=("#test",),
             disclosure="AI-generated narration and graphics.",
+            scene_prompts=("cinematic scene",) * 5,
         )
         youtube = Mock()
         request = youtube.videos.return_value.insert.return_value

@@ -71,8 +71,12 @@ def _duration(path: Path) -> float:
     return float(output)
 
 
-def render_short(idea: VideoIdea, directory: Path) -> dict[str, str | float]:
+def render_short(
+    idea: VideoIdea, directory: Path, scene_images: list[Path]
+) -> dict[str, str | float | list[str]]:
     require_media_tools()
+    if len(scene_images) != 5 or any(not item.is_file() for item in scene_images):
+        raise ValueError("Rendering requires exactly five existing AI-generated scene images.")
     directory.mkdir(parents=True, exist_ok=True)
     audio = directory / "narration.wav"
     video = directory / "short.mp4"
@@ -81,40 +85,83 @@ def render_short(idea: VideoIdea, directory: Path) -> dict[str, str | float]:
 
     _run(["espeak-ng", "-w", str(audio), "--stdin"], input_text=idea.script)
     duration = _duration(audio)
-    if not (10 <= duration <= 59):
+    if not (30 <= duration <= 59):
         raise ValueError(
-            f"Narration length is {duration:.1f}s; expected 10-59s. Shorten or expand the script."
+            f"Narration length is {duration:.1f}s; expected 30-59s. Adjust the script or narration speed."
         )
     make_caption_file(idea.script, duration, captions)
     (directory / "hook.txt").write_text(idea.hook.replace("\n", " "), encoding="utf-8")
     (directory / "title.txt").write_text(idea.title.replace("\n", " "), encoding="utf-8")
 
-    video_filter = (
-        "drawbox=x=48:y=280:w=984:h=1360:color=0x17233d@0.92:t=fill,"
-        "drawbox=x=380+260*sin(t):y=330:w=90:h=90:color=0x42c8d8@0.36:t=fill,"
-        "drawbox=x=520-220*sin(t*0.7):y=1510:w=120:h=24:color=0xffbd59@0.8:t=fill,"
+    scene_duration = duration / len(scene_images)
+    filter_parts = []
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    for index, image in enumerate(scene_images):
+        command.extend(
+            [
+                "-loop",
+                "1",
+                "-framerate",
+                "30",
+                "-t",
+                f"{scene_duration:.3f}",
+                "-i",
+                str(image.resolve()),
+            ]
+        )
+        filter_parts.append(
+            f"[{index}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+            f"crop=1080:1920,zoompan=z='min(zoom+0.0007,1.10)':"
+            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,"
+            f"trim=duration={scene_duration:.3f},setpts=PTS-STARTPTS[v{index}]"
+        )
+    audio_index = len(scene_images)
+    command.extend(["-i", str(audio.resolve())])
+    frequencies = (110, 164, 220)
+    for frequency in frequencies:
+        command.extend(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={frequency}:sample_rate=44100:duration={duration:.3f}",
+            ]
+        )
+    filter_parts.append(
+        "".join(f"[v{index}]" for index in range(len(scene_images)))
+        + f"concat=n={len(scene_images)}:v=1:a=0,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-        "textfile=hook.txt:fontcolor=white:fontsize=58:x=(w-text_w)/2:y=440:"
-        "line_spacing=12:box=1:boxcolor=0x263957@0.7:boxborderw=20,"
+        "textfile=hook.txt:fontcolor=white:fontsize=54:x=(w-text_w)/2:y=150:"
+        "line_spacing=12:box=1:boxcolor=black@0.58:boxborderw=24:"
+        "enable='between(t,0,5)',"
         "subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=22,"
         "PrimaryColour=&H00FFFFFF&,OutlineColour=&H00000000&,BorderStyle=3,"
-        "Outline=2,Shadow=1,Alignment=2,MarginV=260'"
+        "Outline=2,Shadow=1,Alignment=2,MarginV=260'[v]"
     )
-    _run(
+    audio_filters = [f"[{audio_index}:a]volume=1[narration]"]
+    music_labels = []
+    for index, volume in enumerate((0.045, 0.025, 0.015), 1):
+        label = f"music{index}"
+        music_labels.append(f"[{label}]")
+        audio_filters.append(f"[{audio_index + index}:a]volume={volume}[{label}]")
+    audio_filters.append(
+        "[narration]"
+        + "".join(music_labels)
+        + f"amix=inputs={len(frequencies) + 1}:duration=first:normalize=0,"
+        "alimiter=limit=0.95[a]"
+    )
+    filter_parts.extend(audio_filters)
+    video_filter = ";".join(filter_parts)
+    command.extend(
         [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c=0x10182c:s=1080x1920:r=30:d={duration:.3f}",
-            "-i",
-            str(audio),
-            "-vf",
+            "-filter_complex",
             video_filter,
+            "-map",
+            "[v]",
+            "-map",
+            "[a]",
+            "-t",
+            f"{duration:.3f}",
             "-c:v",
             "libx264",
             "-preset",
@@ -131,7 +178,10 @@ def render_short(idea: VideoIdea, directory: Path) -> dict[str, str | float]:
             "-movflags",
             "+faststart",
             str(video),
-        ],
+        ]
+    )
+    _run(
+        command,
         cwd=directory,
     )
     _run(
@@ -159,6 +209,7 @@ def render_short(idea: VideoIdea, directory: Path) -> dict[str, str | float]:
         "video": str(video),
         "captions": str(captions),
         "thumbnail": str(thumbnail),
+        "scene_images": [str(item) for item in scene_images],
         "duration_seconds": round(duration, 2),
     }
 
