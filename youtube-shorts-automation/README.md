@@ -1,0 +1,128 @@
+# Local-first YouTube Shorts automation
+
+This project researches recent YouTube videos in a configured niche, creates original 30-60 second fictional stories with a local Ollama model, renders five animated typographic/storyboard scenes with FFmpeg, adds offline narration and captions, and schedules three uploads per daily run through the official YouTube Data API. A separate GitHub Actions publishing job waits for an environment reviewer after drafts are rendered. No paid AI model, stock media, music catalog, video API, GPU, or hosting service is required.
+
+The project is isolated in this directory; the Astro/Netlify site itself is not changed. The only root-level addition is `.github/workflows/youtube-shorts.yml`, required because GitHub Actions only discovers workflows at the repository root.
+
+## What is automated
+
+- Recent niche research: YouTube Data API `search.list`, sorted by recent view count.
+- Original scripting and SEO: Ollama running locally; fictional scripts, titles, descriptions, tags, hashtags, and five visual prompts are generated and validated.
+- Narration and visuals: offline `espeak-ng` and FFmpeg-generated animated scene cards, captions, a thumbnail, and a subtle ambient bed synthesized from original tones. No external images, GPU, or third-party media are needed.
+- Optional custom thumbnail upload where the channel/API permits it. The thumbnail is created from the generated video.
+- Upload and scheduling: `videos.insert` sets each video private with a future `publishAt` time.
+- Duplicate prevention: each run/slot has a deterministic marker. Before uploading, the publisher checks the channel's recent uploads playlist for that marker. Re-running the same workflow run skips uploads already present.
+- Performance reporting: YouTube Analytics API reports views, average view duration/percentage, watch minutes, likes, and comments when available; channel totals include subscribers and total views.
+- Feedback loop: recent top-performing metrics are saved in GitHub Actions cache and supplied as bounded, untrusted context for future script ideas. It nudges topic/format choices; it does not guarantee growth.
+- Recovery and reporting: transient upload errors are retried; item failures and analytics permission failures are written to the run report/summary.
+- Reports are published in the Actions run summary and downloadable as a 30-day `shorts-publish-report` artifact.
+
+No system can guarantee views, monetization, or perfect factuality. Review scripts and rendered drafts before approving publication. The local model and generated narration are synthetic; check YouTube's current altered/synthetic-content rules and use YouTube Studio's disclosure controls when the content qualifies. Generated captions are burned into the video; uploading a separate caption track is optional.
+
+## Free components and practical limits
+
+Python, Ollama, FFmpeg, espeak-ng, and the Google API client libraries are free/open-source. ComfyUI/Stable Diffusion are intentionally not required: this lighter FFmpeg storyboard approach works without a GPU or multi-gigabyte visual-model downloads, though its visuals are motion graphics rather than photorealistic images. YouTube Data API and YouTube Analytics API have free quotas, not unlimited usage. Google Cloud API enablement and OAuth consent are required. YouTube may restrict unverified API projects from public uploads until an API compliance audit is completed; the application cannot bypass that restriction. OAuth verification/testing-mode expiration can require periodic reauthorization. These are platform authorization/eligibility limits, not paid-service requirements.
+
+GitHub Actions uses standard **GitHub-hosted Ubuntu runners** for both preparation and publishing. Standard runners are free for public repositories; no always-on machine, self-hosted runner, GPU, or paid hosting is required. Ollama and its model are installed on the ephemeral preparation runner each run; the OAuth secret is only exposed to the separate publisher after environment approval. The model download adds time and network usage each run.
+
+## Prerequisites
+
+The cloud workflow installs media tools and Ollama itself. For local manual runs, you need:
+
+- Python 3.10+
+- `ffmpeg`, `ffprobe`, `espeak-ng`, and DejaVu Sans fonts
+- Ollama and model `llama3.2:3b`
+- A stable internet connection for model downloads and YouTube API calls
+
+For Debian/Ubuntu, a typical local install is:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core python3 python3-venv
+```
+
+Install Ollama from its official project instructions, then:
+
+```sh
+ollama pull llama3.2:3b
+ollama serve
+```
+
+The app contacts Ollama at `http://127.0.0.1:11434` by default. The default `llama3.2:3b` model is a relatively small model suitable for CPU use; first-time model download requires internet access and several GB of disk.
+
+## Configure YouTube authorization (one time)
+
+1. In Google Cloud Console, create a project, enable **YouTube Data API v3** and **YouTube Analytics API**, and configure the OAuth consent screen.
+2. Create an OAuth client ID for a **Desktop app** and download its client JSON as `youtube-shorts-automation/client_secret.json`. Keep it out of Git.
+3. Configure an API key for the enabled YouTube Data API. Restrict it to the YouTube Data API where Google Cloud permits. This key is only used for public trend research, not channel access.
+4. In this directory, create a virtual environment and install dependencies:
+
+   ```sh
+   python3 -m venv .venv
+   . .venv/bin/activate
+   python -m pip install -r requirements.txt
+   cp .env.example .env
+   ```
+
+5. Edit `.env` and set `CHANNEL_NICHE`, `YOUTUBE_API_KEY`, and optional region, language, model, and UTC publishing times.
+6. Authorize the **existing channel** interactively:
+
+   ```sh
+   python -m shorts.cli auth
+   ```
+
+   Sign in to the correct channel account and approve the upload, channel-read, and analytics scopes. If `UPLOAD_CAPTION_TRACK=true`, the additional captions scope is requested. This writes `token.json` with owner-only permissions. Do not print or commit it.
+7. Copy the complete contents of `token.json` into the repository's **`youtube-publishing` environment secret** named `YOUTUBE_TOKEN_JSON`. Store the trend API key as repository secret `YOUTUBE_API_KEY`. Neither credential is required to be committed to source.
+
+OAuth consent-screen testing mode can expire refresh tokens after a short period. Complete Google's applicable verification/production steps or reauthorize when required. Never share credentials with an external service or place them in workflow logs.
+
+## Configure GitHub Actions
+
+1. Merge this project and `.github/workflows/youtube-shorts.yml` to the repository's default branch. The schedule runs at 06:00 UTC daily; manual dispatch is also available. The workflow never runs on pull requests.
+2. Optional repository variables override workflow defaults: `CHANNEL_NICHE`; `YOUTUBE_REGION` (`US`); `YOUTUBE_LANGUAGE` (`en`); `OLLAMA_MODEL` (`llama3.2:3b`); `PUBLISH_TIMES_UTC` (`13:00,17:00,21:00`); `UPLOAD_CAPTION_TRACK` (`false`).
+3. Store `YOUTUBE_API_KEY` as a repository Actions secret. This key is only for public trend research; it is not channel authorization.
+4. In **Settings → Environments**, create `youtube-publishing`, add a required reviewer, and store `YOUTUBE_TOKEN_JSON` as an environment secret. The publish job is separate; its OAuth token is not given to the preparation job.
+5. To test safely, manually dispatch the workflow with `test_private_upload` enabled. It first generates three Shorts, then waits for environment approval. Review the `shorts-outbox` artifact before approving. The publisher uploads only slot 1 as **private**, with no publish time, and verifies its visibility through the YouTube API. It does not schedule the other two. You can also dispatch with both publishing inputs off to generate drafts only.
+6. By default, scheduled runs only prepare drafts and publishing is skipped. After the private test and draft review succeed, set repository variable `AUTO_PUBLISH_ENABLED=true` to enable daily runs. With a required environment reviewer, each daily batch still waits for approval. To allow fully unattended public scheduling, remove that reviewer only after the private upload test succeeds and you explicitly accept that workflow runs can publish without per-run approval.
+7. The workflow has read-only repository permissions and no pull-request trigger. GitHub-hosted runners and GitHub Actions must be enabled for this public repository; no self-hosted runner registration is needed.
+
+Because this repository is public, GitHub does not expose Actions secrets to anonymous visitors. Keep workflow changes reviewed and do not put credentials in the repository or generated artifacts.
+
+## Run locally
+
+```sh
+cd youtube-shorts-automation
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+# Fill .env, install/start Ollama and media tools, then:
+python -m shorts.cli auth
+python -m shorts.cli prepare --count 3 --run-id local
+```
+
+Inspect every MP4 and the `outbox/manifest.json`. Test one video through the official API as private and verify its visibility before scheduling a batch:
+
+```sh
+python -m shorts.cli upload-private-test --manifest outbox/manifest.json --slot 1 --confirm-private
+```
+
+The test upload is **private with no publish time**, so it cannot become public on a schedule. Once the API confirms `privacyStatus=private` and you have reviewed it in YouTube Studio, schedule the approved batch:
+
+```sh
+python -m shorts.cli publish --manifest outbox/manifest.json --approve
+```
+
+The `--approve` flag is an explicit local acknowledgement; the GitHub workflow additionally requires its protected environment reviewer. Videos are scheduled in the next available configured UTC slots with at least 30 minutes' lead time. If the account does not support scheduled publishing or API uploads, the run reports the API error instead of silently publishing publicly.
+
+Set `UPLOAD_CAPTION_TRACK=true` to also send SRT files to YouTube as caption tracks. Burned-in captions are always present. Track uploads consume additional API quota. If enabled, set this in the local `.env` before running `auth`, then store the newly authorized token as `YOUTUBE_TOKEN_JSON`. Make the correct made-for-kids determination for your channel/video in YouTube Studio; the publisher intentionally does not make that audience declaration for you.
+
+## Tests
+
+Run the free, dependency-light unit tests with:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The tests cover output validation, duplicate markers, scheduling boundaries, private upload request behavior, and caption timing. End-to-end upload tests require a real authorized channel and are intentionally not run automatically to avoid publishing test videos. A full preparation run needs an Ollama model, API key, and the media executables.

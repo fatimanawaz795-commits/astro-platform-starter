@@ -1,0 +1,13 @@
+.env
+*.json.tmp
+.venv/
+__pycache__/
+.pytest_cache/
+outbox/
+data/
+*.mp4
+*.wav
+*.srt
+*.jpg
+client_secret*.json
+token*.json

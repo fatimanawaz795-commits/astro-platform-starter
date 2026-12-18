@@ -1,0 +1,9 @@
+[project]
+name = "youtube-shorts-automation"
+version = "0.1.0"
+description = "Local-first, approval-gated YouTube Shorts production pipeline"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
