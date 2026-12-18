@@ -23,17 +23,16 @@ No system can guarantee views, monetization, or perfect factuality. Review scrip
 
 Python, Ollama, FFmpeg, espeak-ng, and the Google API client libraries are free/open-source. ComfyUI/Stable Diffusion are intentionally not required: this lighter FFmpeg storyboard approach works without a GPU or multi-gigabyte visual-model downloads, though its visuals are motion graphics rather than photorealistic images. YouTube Data API and YouTube Analytics API have free quotas, not unlimited usage. Google Cloud API enablement and OAuth consent are required. YouTube may restrict unverified API projects from public uploads until an API compliance audit is completed; the application cannot bypass that restriction. OAuth verification/testing-mode expiration can require periodic reauthorization. These are platform authorization/eligibility limits, not paid-service requirements.
 
-GitHub Actions uses a **self-hosted local runner** for Ollama/FFmpeg and a GitHub-hosted runner for publishing. This keeps generation local and avoids paid AI inference. The publishing runner is separate so the OAuth secret is not present on the machine processing model output. A computer must be online at the scheduled time; if it is offline, the scheduled preparation job waits/fails and can be re-run. GitHub-hosted minutes and artifact limits vary by account; this workflow uses no GitHub-hosted runner minutes for generation.
+GitHub Actions uses standard **GitHub-hosted Ubuntu runners** for both preparation and publishing. Standard runners are free for public repositories; no always-on machine, self-hosted runner, GPU, or paid hosting is required. Ollama and its model are installed on the ephemeral preparation runner each run; the OAuth secret is only exposed to the separate publisher after environment approval. The model download adds time and network usage each run.
 
 ## Prerequisites
 
-On the machine that runs the preparation job:
+The cloud workflow installs media tools and Ollama itself. For local manual runs, you need:
 
 - Python 3.10+
-- GitHub Actions self-hosted runner registered only to this repository, with labels `self-hosted`, `linux`, `x64`, `shorts-local`
-- Ollama and a locally pulled model (default: `llama3.2:3b`)
 - `ffmpeg`, `ffprobe`, `espeak-ng`, and DejaVu Sans fonts
-- A stable internet connection to call YouTube's public API
+- Ollama and model `llama3.2:3b`
+- A stable internet connection for model downloads and YouTube API calls
 
 For Debian/Ubuntu, a typical local install is:
 
@@ -49,7 +48,7 @@ ollama pull llama3.2:3b
 ollama serve
 ```
 
-Keep the Ollama service running on the self-hosted runner. The app contacts `http://127.0.0.1:11434` by default. The default `llama3.2:3b` model is a relatively small local model suitable for CPU use on a modest machine; first-time model download requires internet access and several GB of disk.
+The app contacts Ollama at `http://127.0.0.1:11434` by default. The default `llama3.2:3b` model is a relatively small model suitable for CPU use; first-time model download requires internet access and several GB of disk.
 
 ## Configure YouTube authorization (one time)
 
@@ -79,15 +78,15 @@ OAuth consent-screen testing mode can expire refresh tokens after a short period
 
 ## Configure GitHub Actions
 
-1. Push this project and `.github/workflows/youtube-shorts.yml` to the repository's default branch. The schedule runs at 06:00 UTC daily; dispatch is also available manually. The workflow never runs on pull requests.
+1. Merge this project and `.github/workflows/youtube-shorts.yml` to the repository's default branch. The schedule runs at 06:00 UTC daily; manual dispatch is also available. The workflow never runs on pull requests.
 2. Optional repository variables override workflow defaults: `CHANNEL_NICHE`; `YOUTUBE_REGION` (`US`); `YOUTUBE_LANGUAGE` (`en`); `OLLAMA_MODEL` (`llama3.2:3b`); `PUBLISH_TIMES_UTC` (`13:00,17:00,21:00`); `UPLOAD_CAPTION_TRACK` (`false`).
-3. Add repository secret `YOUTUBE_API_KEY` and environment secret `YOUTUBE_TOKEN_JSON` as described above.
-4. Register the local runner with this repository only and the labels listed under Prerequisites. Protect the runner machine and do not attach it to unrelated/public repositories or workflows that execute untrusted pull-request code. The prep job has no YouTube OAuth token.
-5. In **Settings → Environments**, create `youtube-publishing`, add a required reviewer, and keep `YOUTUBE_TOKEN_JSON` at this environment scope. Each publisher job will wait for a human to inspect the `shorts-outbox` artifact (MP4s, scripts, captions, thumbnails) and approve. Do not approve until the output is reviewed. If required reviewers are unavailable, do not enable unattended uploads; use the local approval command below instead.
-6. By default, scheduled runs only prepare drafts and the publish job is skipped. For a one-off test, manually dispatch the workflow with `publish_after_review` enabled; the environment reviewer must still approve after the videos are generated. After you have tested the end-to-end output, set repository variable `AUTO_PUBLISH_ENABLED=true` to let scheduled runs request reviewer approval automatically. Leave it unset to fail closed. Environment protection remains an independent publishing gate.
-7. The public workflow has read-only repository permissions and no pull-request trigger. Schedule execution still requires the runner online and Actions enabled. For additional protection, branch-protect workflow changes and restrict who can approve the environment.
+3. Store `YOUTUBE_API_KEY` as a repository Actions secret. This key is only for public trend research; it is not channel authorization.
+4. In **Settings → Environments**, create `youtube-publishing`, add a required reviewer, and store `YOUTUBE_TOKEN_JSON` as an environment secret. The publish job is separate; its OAuth token is not given to the preparation job.
+5. To test safely, manually dispatch the workflow with `test_private_upload` enabled. It first generates three Shorts, then waits for environment approval. Review the `shorts-outbox` artifact before approving. The publisher uploads only slot 1 as **private**, with no publish time, and verifies its visibility through the YouTube API. It does not schedule the other two. You can also dispatch with both publishing inputs off to generate drafts only.
+6. By default, scheduled runs only prepare drafts and publishing is skipped. After the private test and draft review succeed, set repository variable `AUTO_PUBLISH_ENABLED=true` to enable daily runs. With a required environment reviewer, each daily batch still waits for approval. To allow fully unattended public scheduling, remove that reviewer only after the private upload test succeeds and you explicitly accept that workflow runs can publish without per-run approval.
+7. The workflow has read-only repository permissions and no pull-request trigger. GitHub-hosted runners and GitHub Actions must be enabled for this public repository; no self-hosted runner registration is needed.
 
-Because this repository is public, GitHub does not expose Actions secrets to anonymous visitors. The self-hosted runner is nevertheless a sensitive machine: restrict its registration to this repository and do not execute untrusted workflow revisions.
+Because this repository is public, GitHub does not expose Actions secrets to anonymous visitors. Keep workflow changes reviewed and do not put credentials in the repository or generated artifacts.
 
 ## Run locally
 
