@@ -71,6 +71,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check local generation prerequisites
         env:
+          OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2:3b' }}
         run: |
           set -eu
           for tool in ffmpeg ffprobe espeak-ng; do
