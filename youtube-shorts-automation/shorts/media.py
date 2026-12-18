@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 from .models import VideoIdea
@@ -72,11 +73,11 @@ def _duration(path: Path) -> float:
 
 
 def render_short(
-    idea: VideoIdea, directory: Path, scene_images: list[Path]
+    idea: VideoIdea, directory: Path, scene_beats: list[str]
 ) -> dict[str, str | float | list[str]]:
     require_media_tools()
-    if len(scene_images) != 5 or any(not item.is_file() for item in scene_images):
-        raise ValueError("Rendering requires exactly five existing AI-generated scene images.")
+    if len(scene_beats) != 5:
+        raise ValueError("Rendering requires exactly five generated scene descriptions.")
     directory.mkdir(parents=True, exist_ok=True)
     audio = directory / "narration.wav"
     video = directory / "short.mp4"
@@ -93,29 +94,40 @@ def render_short(
     (directory / "hook.txt").write_text(idea.hook.replace("\n", " "), encoding="utf-8")
     (directory / "title.txt").write_text(idea.title.replace("\n", " "), encoding="utf-8")
 
-    scene_duration = duration / len(scene_images)
+    scene_duration = duration / len(scene_beats)
     filter_parts = []
     command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
-    for index, image in enumerate(scene_images):
+    scene_colors = ("0x17233d", "0x38243f", "0x183a40", "0x47312e", "0x202c47")
+    beat_files = []
+    for index, scene_text in enumerate(scene_beats):
+        beat_file = directory / f"scene-{index + 1:02}.txt"
+        beat_file.write_text(
+            "\n".join(textwrap.wrap(scene_text.strip(), width=28))[:600],
+            encoding="utf-8",
+        )
+        beat_files.append(beat_file)
         command.extend(
             [
-                "-loop",
-                "1",
-                "-framerate",
-                "30",
-                "-t",
-                f"{scene_duration:.3f}",
+                "-f",
+                "lavfi",
                 "-i",
-                str(image.resolve()),
+                f"color=c={scene_colors[index]}:s=1080x1920:r=30:d={scene_duration:.3f}",
             ]
         )
         filter_parts.append(
-            f"[{index}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-            f"crop=1080:1920,zoompan=z='min(zoom+0.0007,1.10)':"
-            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,"
-            f"trim=duration={scene_duration:.3f},setpts=PTS-STARTPTS[v{index}]"
+            f"[{index}:v]"
+            f"drawbox=x='80+35*sin(t*0.8)':y=280:w=920:h=1220:"
+            f"color={scene_colors[index]}@0.68:t=fill,"
+            f"drawbox=x='120+200*sin(t*0.45)':y=340:w=220:h=18:"
+            "color=0x42c8d8@0.8:t=fill,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
+            f"textfile=scene-{index + 1:02}.txt:fontcolor=white:fontsize=44:"
+            "x=150:y=(h-text_h)/2:line_spacing=14:"
+            "box=1:boxcolor=black@0.22:boxborderw=26,"
+            f"drawbox=x='180+80*sin(t*0.6)':y=1450:w=720:h=8:"
+            f"color=0xffbd59@0.85:t=fill[v{index}]"
         )
-    audio_index = len(scene_images)
+    audio_index = len(scene_beats)
     command.extend(["-i", str(audio.resolve())])
     frequencies = (110, 164, 220)
     for frequency in frequencies:
@@ -128,8 +140,8 @@ def render_short(
             ]
         )
     filter_parts.append(
-        "".join(f"[v{index}]" for index in range(len(scene_images)))
-        + f"concat=n={len(scene_images)}:v=1:a=0,"
+        "".join(f"[v{index}]" for index in range(len(scene_beats)))
+        + f"concat=n={len(scene_beats)}:v=1:a=0,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
         "textfile=hook.txt:fontcolor=white:fontsize=54:x=(w-text_w)/2:y=150:"
         "line_spacing=12:box=1:boxcolor=black@0.58:boxborderw=24:"
@@ -209,7 +221,7 @@ def render_short(
         "video": str(video),
         "captions": str(captions),
         "thumbnail": str(thumbnail),
-        "scene_images": [str(item) for item in scene_images],
+        "scene_beats": [str(item) for item in beat_files],
         "duration_seconds": round(duration, 2),
     }
 

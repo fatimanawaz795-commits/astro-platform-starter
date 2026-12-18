@@ -42,7 +42,6 @@ jobs:
       - name: Check local generation prerequisites
         env:
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2:3b' }}
-          COMFYUI_CHECKPOINT: ${{ vars.COMFYUI_CHECKPOINT || 'sd_xl_base_1.0.safetensors' }}
         run: |
           set -eu
           for tool in ffmpeg ffprobe espeak-ng; do
@@ -70,19 +69,6 @@ jobs:
               print(f"::error::Ollama model {model!r} is not pulled on the self-hosted runner.")
               sys.exit(1)
           print(f"Ollama is responding and model {model} is installed.")
-          comfy = os.environ.get("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
-          checkpoint = os.environ["COMFYUI_CHECKPOINT"]
-          try:
-              with urllib.request.urlopen(f"{comfy}/object_info/CheckpointLoaderSimple", timeout=5) as response:
-                  nodes = json.load(response)
-              options = nodes["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
-          except (OSError, KeyError, TypeError, urllib.error.URLError) as exc:
-              print(f"::error::ComfyUI is not responding at {comfy}: {exc}")
-              sys.exit(1)
-          if checkpoint not in options:
-              print(f"::error::ComfyUI checkpoint {checkpoint!r} is not installed.")
-              sys.exit(1)
-          print(f"ComfyUI is responding and checkpoint {checkpoint} is installed.")
           PY
       - name: Restore recent channel performance signals
         uses: actions/cache/restore@v4
@@ -92,15 +78,13 @@ jobs:
           restore-keys: shorts-performance-
       - name: Prepare three original Shorts
         env:
-          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE }}
+          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE || 'Original fictional suspense stories for English-speaking adults aged 18–35 in the US, UK, Canada, and Australia' }}
           YOUTUBE_REGION: ${{ vars.YOUTUBE_REGION || 'US' }}
           YOUTUBE_LANGUAGE: ${{ vars.YOUTUBE_LANGUAGE || 'en' }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           UPLOAD_CAPTION_TRACK: ${{ vars.UPLOAD_CAPTION_TRACK || 'false' }}
           OLLAMA_BASE_URL: http://127.0.0.1:11434
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2:3b' }}
-          COMFYUI_BASE_URL: http://127.0.0.1:8188
-          COMFYUI_CHECKPOINT: ${{ vars.COMFYUI_CHECKPOINT || 'sd_xl_base_1.0.safetensors' }}
           PUBLISH_TIMES_UTC: ${{ vars.PUBLISH_TIMES_UTC || '13:00,17:00,21:00' }}
           PUBLISH_LEAD_MINUTES: "30"
         run: python -m shorts.cli prepare --count 3 --run-id "$GITHUB_RUN_ID" --output outbox
@@ -145,7 +129,7 @@ jobs:
       - name: Schedule reviewed videos and report
         id: publish
         env:
-          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE }}
+          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE || 'Original fictional suspense stories for English-speaking adults aged 18–35 in the US, UK, Canada, and Australia' }}
           YOUTUBE_REGION: ${{ vars.YOUTUBE_REGION || 'US' }}
           YOUTUBE_LANGUAGE: ${{ vars.YOUTUBE_LANGUAGE || 'en' }}
           PUBLISH_TIMES_UTC: ${{ vars.PUBLISH_TIMES_UTC || '13:00,17:00,21:00' }}

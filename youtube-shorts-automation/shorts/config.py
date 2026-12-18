@@ -33,8 +33,6 @@ class Settings:
     api_key: str
     ollama_url: str
     ollama_model: str
-    comfyui_url: str
-    comfyui_checkpoint: str
     token_file: Path
     client_secrets_file: Path
     publish_times: tuple[str, ...]
@@ -80,8 +78,6 @@ def get_settings(*, require_research: bool = True) -> Settings:
         api_key=api_key,
         ollama_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/"),
         ollama_model=os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
-        comfyui_url=os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188").rstrip("/"),
-        comfyui_checkpoint=os.getenv("COMFYUI_CHECKPOINT", "sd_xl_base_1.0.safetensors"),
         token_file=Path(os.getenv("YOUTUBE_TOKEN_FILE", PROJECT_ROOT / "token.json")),
         client_secrets_file=Path(
             os.getenv("YOUTUBE_CLIENT_SECRETS_FILE", PROJECT_ROOT / "client_secret.json")

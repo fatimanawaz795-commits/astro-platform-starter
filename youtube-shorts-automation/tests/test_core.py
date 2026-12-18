@@ -35,7 +35,7 @@ class ModelTests(unittest.TestCase):
                 "description": "A description",
                 "tags": ["garden"],
                 "hashtags": ["#Garden!"],
-                "scene_prompts": ["cinematic scene"] * 5,
+                "scene_prompts": [f"cinematic scene {index}" for index in range(5)],
             }
         )
         self.assertEqual(idea.hashtags, ("#Garden",))
@@ -50,7 +50,7 @@ class ModelTests(unittest.TestCase):
                     "description": "Description",
                     "tags": [],
                     "hashtags": [],
-                    "scene_prompts": ["cinematic scene"] * 5,
+                    "scene_prompts": [f"cinematic scene {index}" for index in range(5)],
                 }
             )
 
@@ -132,7 +132,7 @@ class UploadTests(unittest.TestCase):
             tags=("test",),
             hashtags=("#test",),
             disclosure="AI-generated narration and graphics.",
-            scene_prompts=("cinematic scene",) * 5,
+            scene_prompts=tuple(f"cinematic scene {index}" for index in range(5)),
         )
         youtube = Mock()
         request = youtube.videos.return_value.insert.return_value

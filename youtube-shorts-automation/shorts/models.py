@@ -45,7 +45,7 @@ class VideoIdea:
         tags = _string_list(value["tags"], "tags")
         hashtags = _string_list(value["hashtags"], "hashtags")
         scene_prompts = _string_list(value["scene_prompts"], "scene_prompts")
-        if len(scene_prompts) != 5:
+        if len(scene_prompts) != 5 or len({prompt.casefold() for prompt in scene_prompts}) != 5:
             raise ValueError("scene_prompts must contain exactly five distinct scene descriptions.")
         if len(tags) > 15 or len(hashtags) > 5:
             raise ValueError("Generated metadata exceeds the configured tag/hashtag limits.")

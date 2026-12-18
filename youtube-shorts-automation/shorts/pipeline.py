@@ -13,7 +13,6 @@ from .media import render_short, safe_filename, write_manifest
 from .models import VideoIdea, automation_marker
 from .research import find_trends
 from .scheduling import next_publish_times
-from .visuals import generate_scenes
 from .youtube import (
     analytics_rows,
     channel_statistics,
@@ -39,13 +38,7 @@ def prepare(settings: Settings, count: int, run_id: str, output: Path) -> Path:
         previous_ideas = [VideoIdea.from_json(entry["idea"]) for entry in entries]
         idea = generator.generate(trends, slot, previous_ideas, performance)
         folder = output / f"slot-{slot:02d}-{safe_filename(idea.title)}"
-        scene_images = generate_scenes(
-            idea.scene_prompts,
-            folder / "scenes",
-            settings.comfyui_url,
-            settings.comfyui_checkpoint,
-        )
-        media = render_short(idea, folder, scene_images)
+        media = render_short(idea, folder, list(idea.scene_prompts))
         entries.append(
             {
                 "slot": slot,
@@ -58,7 +51,7 @@ def prepare(settings: Settings, count: int, run_id: str, output: Path) -> Path:
                         str(Path(item).relative_to(output))
                         for item in value
                     ]
-                    if key == "scene_images"
+                    if key == "scene_beats"
                     else value
                     for key, value in media.items()
                 },
